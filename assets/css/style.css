@@ -75,6 +75,23 @@ button:hover, .leaflet-container .leaflet-bar a:hover { background: #303030; }
     background: var(--panel);
 }
 
+.route-distance {
+    position: fixed;
+    z-index: 1100;
+    top: max(16px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 10px 18px;
+    border: 1px solid var(--point);
+    border-radius: 999px;
+    background: #151515eF;
+    color: #fff;
+    font-size: 20px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 2px 14px #0008;
+}
+
 .leaflet-control-zoom-out, .leaflet-control-zoom-in { display: none !important; }
 
 .splash {
@@ -170,6 +187,11 @@ button:hover, .leaflet-container .leaflet-bar a:hover { background: #303030; }
 
 .dialog-actions button { min-height: 44px; }
 .dialog-actions .danger-button { color: #ff9a9a; }
+.dialog-actions .go-button {
+    grid-column: 1 / -1;
+    background: var(--point);
+    color: #fff;
+}
 
 .icone-position {
     display: grid;

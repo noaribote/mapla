@@ -27,8 +27,17 @@
   }
 
   const map = L.map('map');
+  let hasInitialLocation = false;
+  let userAdjustedMap = false;
+  map.on('zoomstart dragstart', () => {
+    if (hasInitialLocation) userAdjustedMap = true;
+  });
   let currentPosition = null;
   let positionMarker = null;
+  let routeTarget = null;
+  let routeLine = null;
+  let distanceDisplay = null;
+  let routeRequestId = 0;
   let savedMarkers = new Map();
   const readSavedPlaces = () => {
     try {
@@ -104,6 +113,15 @@
     title.textContent = place.name || 'Position enregistrée';
     const coordinates = document.createElement('p');
     coordinates.textContent = `${place.lat.toFixed(5)}, ${place.lng.toFixed(5)}`;
+    const goButton = document.createElement('button');
+    goButton.textContent = 'Y aller';
+    goButton.className = 'go-button';
+    goButton.addEventListener('click', () => {
+      routeTarget = L.latLng(place.lat, place.lng);
+      updateRoute();
+      dialog.close();
+      dialog.remove();
+    });
     const actions = document.createElement('div');
     actions.className = 'dialog-actions';
     const nameButton = document.createElement('button');
@@ -154,7 +172,7 @@
       dialog.close();
       dialog.remove();
     });
-    actions.append(nameButton, shareButton, deleteButton, closeButton);
+    actions.append(goButton, nameButton, shareButton, deleteButton, closeButton);
     dialog.append(title, coordinates, actions);
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog) {
@@ -164,6 +182,63 @@
     });
     document.body.append(dialog);
     dialog.showModal();
+  }
+
+  function formatDistance(meters) {
+    if (meters < 1000) return `${Math.max(1, Math.round(meters))} m`;
+    const kilometers = meters / 1000;
+    return `${kilometers.toFixed(1).replace('.', ',')} km`;
+  }
+
+  function showDistance(meters) {
+    if (!distanceDisplay) {
+      distanceDisplay = document.createElement('div');
+      distanceDisplay.className = 'route-distance';
+      distanceDisplay.setAttribute('role', 'status');
+      distanceDisplay.setAttribute('aria-live', 'polite');
+      document.body.append(distanceDisplay);
+    }
+    distanceDisplay.textContent = formatDistance(meters);
+  }
+
+  async function updateRoute() {
+    if (!routeTarget || !currentPosition) return;
+
+    const requestId = ++routeRequestId;
+    const straightDistance = map.distance(currentPosition, routeTarget);
+    showDistance(straightDistance);
+
+    const coordinates = `${currentPosition.lng},${currentPosition.lat};${routeTarget.lng},${routeTarget.lat}`;
+    const url = `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson`;
+
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Échec du calcul de l’itinéraire.');
+      const result = await response.json();
+      if (requestId !== routeRequestId || !routeTarget) return;
+      if (result.code !== 'Ok' || !result.routes?.length) throw new Error('Aucun itinéraire routier trouvé.');
+
+      const route = result.routes[0];
+      const latlngs = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+      if (routeLine) routeLine.setLatLngs(latlngs);
+      else {
+        routeLine = L.polyline(latlngs, {
+          color: 'var(--point)',
+          weight: 8,
+          opacity: 1
+        }).addTo(map);
+      }
+      showDistance(route.distance);
+    } catch (error) {
+      if (requestId !== routeRequestId) return;
+      console.error(error);
+      if (routeLine) {
+        routeLine.remove();
+        routeLine = null;
+      }
+      showDistance(straightDistance);
+      if (distanceDisplay) distanceDisplay.title = 'Itinéraire routier indisponible : distance directe affichée';
+    }
   }
 
   function renderSavedPlaces() {
@@ -230,9 +305,13 @@
 
   map.on('locationfound', ({ latlng }) => {
     currentPosition = latlng;
-    if (!sharedWhere) map.setView(latlng, 16);
+    if (!hasInitialLocation) {
+      hasInitialLocation = true;
+      if (!sharedWhere && !userAdjustedMap) map.setView(latlng, 16);
+    }
     if (positionMarker) positionMarker.setLatLng(latlng);
     else positionMarker = L.marker(latlng, { icon: positionIcon, alt: 'Ma position' }).addTo(map);
+    updateRoute();
     hideSplash();
   });
   map.on('locationerror', () => {
@@ -246,7 +325,7 @@
   map.locate({ setView: false, maxZoom: 16, watch: true, enableHighAccuracy: true });
 
   document.getElementById('reset').addEventListener('click', () => {
-    if (currentPosition) map.setView(currentPosition, zoom);
+    if (currentPosition) map.setView(currentPosition, map.getMaxZoom() || 19);
     else {
       status.textContent = 'En attente de la position GPS.';
       status.hidden = false;
