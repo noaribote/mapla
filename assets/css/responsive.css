@@ -1,0 +1,11 @@
+@media screen and (min-width: 650px) {
+    .toolbar { background: transparent !important; }
+}
+
+@media screen and (max-width: 345px) {
+    button { font-size: 15px !important; }
+}
+
+@media screen and (max-width: 315px) {
+    button { font-size: 13px !important; }
+}

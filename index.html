@@ -9,13 +9,26 @@
   <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
+  <div id="splash" class="splash" role="status" aria-live="polite">
+    <span class="splash-name">Maplà</span>
+    <span class="loading-ring" aria-hidden="true"></span>
+  </div>
   <main id="map" aria-label="Carte interactive des routes"></main>
   <div class="toolbar" role="group" aria-label="Options de la carte">
-    <button id="labels" type="button" aria-pressed="true">Masquer les noms</button>
-    <button id="reset" type="button">Recentrer</button>
+    <div>
+      <button id="mark" type="button" aria-label="Enregistrer la position actuelle"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Marquer ma position</button>
+      <div>
+        <button id="labels" type="button" aria-pressed="true"><i class="fa-solid fa-eye-slash"></i> Masquer les noms</button>
+        <button id="reset" type="button"><i class="fa-solid fa-location-arrow" aria-hidden="true"></i> Recentrer</button>
+      </div>
+    </div>
   </div>
-  <div class="message" id="status" role="status">Chargement de la carte !</div>
-  <noscript><div class="message">Active JavaScript pour afficher la carte.</div></noscript>
+  <div class="message" id="status" role="status" hidden>
+    Chargement de la carte !
+  </div>
+  <noscript>
+    <div class="message">Active JavaScript pour afficher la carte.</div>
+  </noscript>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="assets/scripts/map.js"></script>
 </body>

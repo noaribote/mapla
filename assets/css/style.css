@@ -1,39 +1,66 @@
+@import url('./responsive.css');
+
 :root {
     color-scheme: dark;
     --panel: #151515;
     --line: #565656;
     --text: #f0f0f0;
+    --point: #a44cf2;
     --map-filter: grayscale(1.5) brightness(1.8) contrast(1.2);
 }
-body { margin: 0; background: #000; color: var(--text); font: 14px system-ui, sans-serif; }
-#map { position: absolute; inset: 0; background: #000; }
+body {
+    margin: 0;
+    background: #000;
+    color: var(--text);
+    font: 14px system-ui, sans-serif;
+    overflow: hidden;
+}
+
+#map {
+    position: absolute;
+    inset: 0;
+    background: #000;
+}
+
 .leaflet-tile-pane { filter: var(--map-filter); }
+
 .toolbar {
+    background: linear-gradient(to top, #1f1f1f, transparent 60%);
     position: absolute;
     z-index: 1000;
-    top: 12px;
-    right: 12px;
+    bottom: 0;
+    right: 0;
     display: flex;
+    justify-content: center;
+    flex-direction: column;
     gap: 8px;
+    width: 100%; height: 150px;
     align-items: center;
 }
+
 .toolbar[hidden] { display: none; }
+
 button, .leaflet-container .leaflet-bar a {
     color: var(--text);
     background: var(--panel);
     border: 1px solid var(--line);
 }
+
 button {
     min-height: 42px;
-    padding: 0 12px;
+    padding: 17px;
+    margin: 5px 0;
     border-radius: 4px;
     font: inherit;
+    font-size: 17px;
     cursor: pointer;
 }
+
 button:hover, .leaflet-container .leaflet-bar a:hover { background: #303030; }
-button[aria-pressed="true"] { background: #e7e7e7; color: #141414; }
+#mark { background: var(--point); width: 100%; }
 .leaflet-container .leaflet-control-attribution { background: var(--panel); color: var(--text); }
 .leaflet-control-attribution a { color: inherit; text-decoration: underline; }
+
 .message {
     position: absolute;
     z-index: 1000;
@@ -48,6 +75,46 @@ button[aria-pressed="true"] { background: #e7e7e7; color: #141414; }
     background: var(--panel);
 }
 
+.leaflet-control-zoom-out, .leaflet-control-zoom-in { display: none !important; }
+
+.splash {
+    position: fixed;
+    z-index: 3000;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: #000;
+    transition: opacity .35s ease, visibility .35s ease;
+}
+
+.splash--hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.splash-name {
+    position: absolute;
+    margin-bottom: 150px;
+    color: #fff;
+    font-size: clamp(42px, 12vw, 72px);
+    font-weight: 700;
+    letter-spacing: -.06em;
+}
+
+.loading-ring {
+    position: absolute;
+    margin-top: 150px;
+    width: clamp(78px, 19vw, 112px);
+    aspect-ratio: 1;
+    border: 2px solid #ffffff3d;
+    border-top-color: var(--point);
+    border-radius: 50%;
+    animation: loading-spin .9s linear infinite;
+}
+
+@keyframes loading-spin { to { transform: rotate(360deg); } }
+
 .icone-position {
     display: grid;
     place-items: center;
@@ -55,3 +122,61 @@ button[aria-pressed="true"] { background: #e7e7e7; color: #141414; }
     font-size: 24px;
     text-shadow: 0 0 4px #000;
 }
+
+.icone-position i {
+    transform: rotate(var(--heading, -45deg));
+    transform-origin: center;
+}
+
+.icone-sauvegardee {
+    display: grid;
+    place-items: center;
+    color: var(--point);
+    font-size: 30px;
+    filter: drop-shadow(0 1px 3px #000);
+}
+
+.place-dialog {
+    width: min(390px, calc(100vw - 48px));
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #151515;
+    color: var(--text);
+    box-shadow: 0 20px 70px #000a;
+}
+
+.place-dialog::backdrop {
+    background: #0009;
+    backdrop-filter: blur(3px);
+}
+
+.place-dialog h2 {
+    margin: 0 0 8px;
+    font-size: 20px;
+}
+
+.place-dialog p {
+    margin: 0 0 18px;
+    color: #b7b7b7;
+    font-variant-numeric: tabular-nums;
+}
+
+.dialog-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.dialog-actions button { min-height: 44px; }
+.dialog-actions .danger-button { color: #ff9a9a; }
+
+.icone-position {
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 24px;
+    text-shadow: 0 0 4px #000;
+}
+
+.fa-location-arrow {transform: rotate(-45deg)}
