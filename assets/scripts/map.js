@@ -28,9 +28,9 @@
 
   const map = L.map('map');
   let hasInitialLocation = false;
-  let userAdjustedMap = false;
+  let followLocation = true;
   map.on('zoomstart dragstart', () => {
-    if (hasInitialLocation) userAdjustedMap = true;
+    if (hasInitialLocation) followLocation = false;
   });
   let currentPosition = null;
   let positionMarker = null;
@@ -329,13 +329,15 @@
   }
 
   map.on('locationfound', ({ latlng }) => {
+    const previousPosition = currentPosition;
     currentPosition = latlng;
     if (!hasInitialLocation) {
       hasInitialLocation = true;
-      if (!sharedWhere && !userAdjustedMap) map.setView(latlng, 16);
     }
+    if (followLocation && !sharedWhere) map.setView(latlng, Math.max(map.getZoom(), 16));
     if (positionMarker) positionMarker.setLatLng(latlng);
     else positionMarker = L.marker(latlng, { icon: positionIcon, alt: 'Ma position' }).addTo(map);
+    if (previousPosition && map.distance(previousPosition, latlng) >= 3) applyHeading(bearingBetween(previousPosition, latlng));
     updateRoute();
     hideSplash();
   });
@@ -350,7 +352,8 @@
   map.locate({ setView: false, maxZoom: 16, watch: true, enableHighAccuracy: true });
 
   document.getElementById('reset').addEventListener('click', () => {
-    if (currentPosition) map.setView(currentPosition, map.getMaxZoom() || 19);
+    followLocation = true;
+    if (currentPosition) map.setView(currentPosition, Math.max(map.getZoom(), 16));
     else {
       status.textContent = 'En attente de la position GPS.';
       status.hidden = false;
@@ -358,35 +361,20 @@
     }
   });
 
-  let heading = 0;
+  let heading = 315;
   function applyHeading(value) {
     heading = ((value % 360) + 360) % 360;
     const arrow = positionMarker && positionMarker.getElement();
     if (arrow) arrow.style.setProperty('--heading', `${heading - 45}deg`);
   }
-  function handleOrientation(event) {
-    let angle;
-    if (Number.isFinite(event.webkitCompassHeading)) {
-      angle = event.webkitCompassHeading;
-    } else if (Number.isFinite(event.alpha)) {
-      angle = 360 - event.alpha + (screen.orientation?.angle || 0);
-    }
-    if (Number.isFinite(angle)) applyHeading(angle);
-  }
-  if ('DeviceOrientationEvent' in window) {
-    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-      const enableOrientation = async () => {
-        try {
-          if (await DeviceOrientationEvent.requestPermission() === 'granted') {
-            window.addEventListener('deviceorientation', handleOrientation, true);
-          }
-        } catch {
-          console.log('Le navigateur a refusé la permission du capteur.');
-        }
-        document.removeEventListener('pointerdown', enableOrientation);
-      };
-      document.addEventListener('pointerdown', enableOrientation, { once: true });
-    } else window.addEventListener('deviceorientation', handleOrientation, true);
+  function bearingBetween(from, to) {
+    const radians = (degrees) => degrees * Math.PI / 180;
+    const lat1 = radians(from.lat);
+    const lat2 = radians(to.lat);
+    const deltaLng = radians(to.lng - from.lng);
+    const y = Math.sin(deltaLng) * Math.cos(lat2);
+    const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(deltaLng);
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
   }
   map.on('layeradd', () => {
     if (positionMarker) applyHeading(heading);
