@@ -113,6 +113,11 @@
     title.textContent = place.name || 'Position enregistrée';
     const coordinates = document.createElement('p');
     coordinates.textContent = `${place.lat.toFixed(5)}, ${place.lng.toFixed(5)}`;
+    if (Number.isFinite(place.time)) {
+      const time = document.createElement('p');
+      time.textContent = new Date(place.time).toLocaleString('fr-FR');
+      dialog.append(title, coordinates, time);
+    } else dialog.append(title, coordinates);
     const goButton = document.createElement('button');
     goButton.textContent = 'Y aller';
     goButton.className = 'go-button';
@@ -144,6 +149,12 @@
       url.search = '';
       url.hash = '';
       url.searchParams.set('where', `${place.lat},${place.lng}`);
+      if (place.name) url.searchParams.set('name', place.name);
+      if (Number.isFinite(place.time)) {
+        const date = new Date(place.time);
+        const pad = (value) => String(value).padStart(2, '0');
+        url.searchParams.set('time', `${pad(date.getDate())}${pad(date.getMonth() + 1)}${date.getFullYear()}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`);
+      }
       try {
         if (navigator.share) {
           await navigator.share({ title: place.name || 'Position Maplà', url: url.href });
@@ -268,7 +279,8 @@
         : `${Date.now()}-${Math.random()}`,
       lat: latlng.lat,
       lng: latlng.lng,
-      name
+      name,
+      time: Date.now()
     };
     places.push(place);
     savePlaces(places);
@@ -287,7 +299,8 @@
   });
 
   renderSavedPlaces();
-  const sharedWhere = new URLSearchParams(window.location.search).get('where');
+  const searchParams = new URLSearchParams(window.location.search);
+  const sharedWhere = searchParams.get('where');
   if (sharedWhere) {
     const match = sharedWhere.trim().match(
       /^\s*(-?\d+(?:\.\d+)?)\s*[,;]\s*(-?\d+(?:\.\d+)?)\s*$/
@@ -296,8 +309,20 @@
       const lat = Number(match[1]);
       const lng = Number(match[2]);
       if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
-        addSavedPlace({ lat, lng });
+        const savedPlace = addSavedPlace({ lat, lng }, searchParams.get('name') || '');
+        const sharedTime = searchParams.get('time') || '';
+        const timeMatch = sharedTime.match(/^(\d{2})(\d{2})(\d{4})-(\d{2})(\d{2})(\d{2})$/);
+        let timestamp = savedPlace.time || Date.now();
+        if (timeMatch) {
+          const [, day, month, year, hours, minutes, seconds] = timeMatch;
+          const parsed = new Date(Number(year), Number(month) - 1, Number(day), Number(hours), Number(minutes), Number(seconds));
+          if (parsed.getFullYear() === Number(year) && parsed.getMonth() === Number(month) - 1 && parsed.getDate() === Number(day) && parsed.getHours() === Number(hours) && parsed.getMinutes() === Number(minutes) && parsed.getSeconds() === Number(seconds)) timestamp = parsed.getTime();
+        }
+        const place = { ...savedPlace, name: searchParams.get('name') || savedPlace.name || '', time: timestamp };
+        savePlaces(readSavedPlaces().map((item) => item.id === savedPlace.id ? place : item));
+        renderSavedPlaces();
         map.setView([lat, lng], 16);
+        showPlaceDialog(place);
         window.history.replaceState({}, '', window.location.pathname);
       } else showError('Le lien reçu contient des coordonnées invalides.');
     } else showError('Le lien reçu contient des coordonnées invalides.');
