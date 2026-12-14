@@ -1,7 +1,6 @@
 (async function initializeMap() {
   const status = document.getElementById('status');
   const splash = document.getElementById('splash');
-  const zoom = 14;
   const STORAGE_KEY = 'mapla.saved-places';
   const hideSplash = () => splash.classList.add('splash--hidden');
   const showError = (message) => {
@@ -26,9 +25,12 @@
     return;
   }
 
-  const map = L.map('map');
+  const map = L.map('map', { preferCanvas: true, minZoom: 2, maxBoundsViscosity: 1 }).setView([46.6, 2.4], 6);
+  const worldBounds = L.latLngBounds([[-85.051129, -180], [85.051129, 180]]);
+  map.setMaxBounds(worldBounds);
   let hasInitialLocation = false;
   let followLocation = true;
+  let hasCenteredOnInitialLocation = false;
   map.on('zoomstart dragstart', () => {
     if (hasInitialLocation) followLocation = false;
   });
@@ -57,11 +59,15 @@
     const attribution = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © <a href="https://carto.com/attributions">CARTO</a>';
     const roads = L.tileLayer(tileRoot + '/dark_nolabels' + tilePath, {
       attribution,
-      maxNativeZoom: 19
+      maxNativeZoom: 19,
+      noWrap: true,
+      bounds: worldBounds
     });
     const names = L.tileLayer(tileRoot + '/dark_only_labels' + tilePath, {
       pane: 'overlayPane',
-      maxNativeZoom: 19
+      maxNativeZoom: 19,
+      noWrap: true,
+      bounds: worldBounds
     }).addTo(map);
     let loadedTile = false;
     roads.on('tileload', () => {
@@ -146,6 +152,8 @@
         updateRoute();
       }
       updateRouteButton();
+      dialog.close();
+      dialog.remove();
     });
     const actions = document.createElement('div');
     actions.className = 'dialog-actions';
@@ -239,7 +247,9 @@
     const straightDistance = map.distance(currentPosition, routeTarget);
     showDistance(straightDistance);
 
-    const coordinates = `${currentPosition.lng},${currentPosition.lat};${routeTarget.lng},${routeTarget.lat}`;
+    const shortestLongitudeOffset = ((routeTarget.lng - currentPosition.lng + 540) % 360) - 180;
+    const routeTargetLongitude = currentPosition.lng + shortestLongitudeOffset;
+    const coordinates = `${currentPosition.lng},${currentPosition.lat};${routeTargetLongitude},${routeTarget.lat}`;
     const url = `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson`;
 
     try {
@@ -254,7 +264,7 @@
       if (routeLine) routeLine.setLatLngs(latlngs);
       else {
         routeLine = L.polyline(latlngs, {
-          color: 'var(--point)',
+          color: '#a44cf2',
           weight: 8,
           opacity: 1
         }).addTo(map);
@@ -354,10 +364,13 @@
     if (!hasInitialLocation) {
       hasInitialLocation = true;
     }
-    if (followLocation && !sharedWhere) map.setView(latlng, Math.max(map.getZoom(), 16));
+    if (!hasCenteredOnInitialLocation && !sharedWhere) {
+      hasCenteredOnInitialLocation = true;
+      map.setView(latlng, Math.max(map.getZoom(), 16), { animate: false });
+    }
     if (positionMarker) positionMarker.setLatLng(latlng);
     else positionMarker = L.marker(latlng, { icon: positionIcon, alt: 'Ma position' }).addTo(map);
-    if (previousPosition && map.distance(previousPosition, latlng) >= 3) applyHeading(bearingBetween(previousPosition, latlng));
+    if (previousPosition && map.distance(previousPosition, latlng) >= 5) applyHeading(bearingBetween(previousPosition, latlng));
     updateRoute();
     hideSplash();
   });
@@ -373,7 +386,7 @@
 
   document.getElementById('reset').addEventListener('click', () => {
     followLocation = true;
-    if (currentPosition) map.setView(currentPosition, Math.max(map.getZoom(), 16));
+    if (currentPosition) map.setView(currentPosition, Math.max(map.getZoom(), 16), { animate: false });
     else {
       status.textContent = 'En attente de la position GPS.';
       status.hidden = false;
