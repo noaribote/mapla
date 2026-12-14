@@ -119,13 +119,33 @@
       dialog.append(title, coordinates, time);
     } else dialog.append(title, coordinates);
     const goButton = document.createElement('button');
-    goButton.textContent = 'Y aller';
     goButton.className = 'go-button';
+    const isRouteTarget = () => routeTarget &&
+      Math.abs(routeTarget.lat - place.lat) < 0.000001 &&
+      Math.abs(routeTarget.lng - place.lng) < 0.000001;
+    const updateRouteButton = () => {
+      const active = isRouteTarget();
+      goButton.textContent = active ? 'Annuler' : 'Y aller';
+      goButton.setAttribute('aria-label', active ? 'Annuler le trajet vers ce point' : 'Y aller vers ce point');
+    };
+    updateRouteButton();
     goButton.addEventListener('click', () => {
-      routeTarget = L.latLng(place.lat, place.lng);
-      updateRoute();
-      dialog.close();
-      dialog.remove();
+      if (isRouteTarget()) {
+        routeTarget = null;
+        routeRequestId++;
+        if (routeLine) {
+          routeLine.remove();
+          routeLine = null;
+        }
+        if (distanceDisplay) {
+          distanceDisplay.remove();
+          distanceDisplay = null;
+        }
+      } else {
+        routeTarget = L.latLng(place.lat, place.lng);
+        updateRoute();
+      }
+      updateRouteButton();
     });
     const actions = document.createElement('div');
     actions.className = 'dialog-actions';
