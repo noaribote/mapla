@@ -10,7 +10,7 @@
 
 ![Capture du site](image.png)
 
-</div>---
+</div>
 
 ## Sommaire
 
