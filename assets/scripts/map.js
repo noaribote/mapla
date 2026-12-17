@@ -25,7 +25,9 @@
     return;
   }
 
-  const map = L.map('map', { preferCanvas: true, minZoom: 2, maxBoundsViscosity: 1 }).setView([46.6, 2.4], 6);
+  const MAX_MAP_ZOOM = 18;
+  const LOCATION_ZOOM = 18;
+  const map = L.map('map', { preferCanvas: true, minZoom: 2, maxZoom: MAX_MAP_ZOOM, maxBoundsViscosity: 1 }).setView([46.6, 2.4], 6);
   const worldBounds = L.latLngBounds([[-85.051129, -180], [85.051129, 180]]);
   map.setMaxBounds(worldBounds);
   let hasInitialLocation = false;
@@ -41,6 +43,11 @@
   let distanceDisplay = null;
   let routeRequestId = 0;
   let savedMarkers = new Map();
+  function centerOnLocation() {
+    if (!currentPosition) return;
+    const zoom = Math.min(LOCATION_ZOOM, map.getMaxZoom() ?? LOCATION_ZOOM);
+    map.setView(currentPosition, zoom, { animate: false });
+  }
   const readSavedPlaces = () => {
     try {
       const places = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
@@ -59,13 +66,13 @@
     const attribution = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © <a href="https://carto.com/attributions">CARTO</a>';
     const roads = L.tileLayer(tileRoot + '/dark_nolabels' + tilePath, {
       attribution,
-      maxNativeZoom: 19,
+      maxNativeZoom: MAX_MAP_ZOOM,
       noWrap: true,
       bounds: worldBounds
     });
     const names = L.tileLayer(tileRoot + '/dark_only_labels' + tilePath, {
       pane: 'overlayPane',
-      maxNativeZoom: 19,
+      maxNativeZoom: MAX_MAP_ZOOM,
       noWrap: true,
       bounds: worldBounds
     }).addTo(map);
@@ -149,6 +156,8 @@
         }
       } else {
         routeTarget = L.latLng(place.lat, place.lng);
+        followLocation = true;
+        centerOnLocation();
         updateRoute();
       }
       updateRouteButton();
@@ -366,10 +375,11 @@
     }
     if (!hasCenteredOnInitialLocation && !sharedWhere) {
       hasCenteredOnInitialLocation = true;
-      map.setView(latlng, Math.max(map.getZoom(), 16), { animate: false });
+      followLocation = true;
     }
     if (positionMarker) positionMarker.setLatLng(latlng);
     else positionMarker = L.marker(latlng, { icon: positionIcon, alt: 'Ma position' }).addTo(map);
+    if (followLocation && (!sharedWhere || hasCenteredOnInitialLocation)) centerOnLocation();
     if (previousPosition && map.distance(previousPosition, latlng) >= 5) applyHeading(bearingBetween(previousPosition, latlng));
     updateRoute();
     hideSplash();
@@ -386,7 +396,7 @@
 
   document.getElementById('reset').addEventListener('click', () => {
     followLocation = true;
-    if (currentPosition) map.setView(currentPosition, Math.max(map.getZoom(), 16), { animate: false });
+    if (currentPosition) centerOnLocation();
     else {
       status.textContent = 'En attente de la position GPS.';
       status.hidden = false;
