@@ -23,6 +23,7 @@
 - [Structure du projet](#structure-du-projet)
 - [Publication](#publication)
 - [Auteur et Licence](#auteur-et-licence)
+- [Mention](#avertissement-relatif-a-lusage-de-lia)
 
 ## Présentation
 
@@ -118,3 +119,7 @@ Publiez les fichiers statiques du projet sur un hébergement web HTTPS et fourni
 **RIBOTE--MORAL Noa** : [Portfolio](https://noaribote.fr) · [LinkedIn](https://www.linkedin.com/in/ribote-noa)
 
 Le projet est distribué sous licence MIT. Consultez le fichier [LICENSE](LICENSE) pour en connaître les conditions.
+
+## Avertissement relatif à l'usage de l'IA
+
+L’auteur a utilisé des outils d’intelligence artificielle générative comme aide au développement, notamment pour certaines tâches complexes ou répétitives. Il a examiné et vérifié les contenus générés avant leur intégration au projet et demeure responsable du code et des choix de conception.
