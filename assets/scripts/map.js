@@ -30,11 +30,10 @@
   const map = L.map('map', { preferCanvas: true, minZoom: 2, maxZoom: MAX_MAP_ZOOM, maxBoundsViscosity: 1 }).setView([46.6, 2.4], 6);
   const worldBounds = L.latLngBounds([[-85.051129, -180], [85.051129, 180]]);
   map.setMaxBounds(worldBounds);
-  let hasInitialLocation = false;
   let followLocation = true;
-  let hasCenteredOnInitialLocation = false;
+  let centeringOnGPS = false;
   map.on('zoomstart dragstart', () => {
-    if (hasInitialLocation) followLocation = false;
+    if (currentPosition && !centeringOnGPS) followLocation = false;
   });
   let currentPosition = null;
   let positionMarker = null;
@@ -46,7 +45,13 @@
   function centerOnLocation() {
     if (!currentPosition) return;
     const zoom = Math.min(LOCATION_ZOOM, map.getMaxZoom() ?? LOCATION_ZOOM);
-    map.setView(currentPosition, zoom, { animate: false });
+    // Leaflet émet aussi zoomstart pendant ce changement de zoom synchrone.
+    centeringOnGPS = true;
+    try {
+      map.setView(currentPosition, zoom, { animate: false });
+    } finally {
+      centeringOnGPS = false;
+    }
   }
   const readSavedPlaces = () => {
     try {
@@ -192,18 +197,9 @@
         const pad = (value) => String(value).padStart(2, '0');
         url.searchParams.set('time', `${pad(date.getDate())}${pad(date.getMonth() + 1)}${date.getFullYear()}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`);
       }
-      try {
-        if (navigator.share) {
-          await navigator.share({ title: place.name || 'Position Maplà', url: url.href });
-        } else if (navigator.clipboard) {
-          await navigator.clipboard.writeText(url.href);
-          shareButton.textContent = 'Lien copié';
-        } else {
-          window.prompt('Copie ce lien :', url.href);
-        }
-      } catch (error) {
-        if (error.name !== 'AbortError') window.prompt('Copie ce lien :', url.href);
-      }
+      await shareLink(url, place.name || 'Position Maplà', () => {
+        shareButton.textContent = 'Lien copié';
+      });
     });
     const deleteButton = document.createElement('button');
     deleteButton.textContent = 'Supprimer';
@@ -300,13 +296,16 @@
         alt: place.name || 'Position enregistrée'
       }).addTo(map);
       marker.on('click', () => showPlaceDialog(place));
-      if (place.name) marker.bindTooltip(place.name, { direction: 'top', offset: [0, -28] });
+      if (place.name) {
+        const label = document.createElement('span');
+        label.textContent = place.name;
+        marker.bindTooltip(label, { direction: 'top', offset: [0, -28] });
+      }
       savedMarkers.set(place.id, marker);
     });
   }
 
-  function addSavedPlace(latlng, name = '') {
-    const places = readSavedPlaces();
+  function mergePlace(places, latlng, name, time) {
     const duplicate = places.find((place) =>
       Math.abs(place.lat - latlng.lat) < 0.000001 &&
       Math.abs(place.lng - latlng.lng) < 0.000001
@@ -319,9 +318,15 @@
       lat: latlng.lat,
       lng: latlng.lng,
       name,
-      time: Date.now()
+      time
     };
     places.push(place);
+    return place;
+  }
+
+  function addSavedPlace(latlng, name = '') {
+    const places = readSavedPlaces();
+    const place = mergePlace(places, latlng, name, Date.now());
     savePlaces(places);
     renderSavedPlaces();
     return place;
@@ -337,10 +342,80 @@
     showPlaceDialog(place);
   });
 
+  async function shareLink(url, title, onCopied) {
+    try {
+      if (navigator.share) return await navigator.share({ title, url: url.href });
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url.href);
+        onCopied();
+        return;
+      }
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
+    window.prompt('Copie ce lien :', url.href);
+  }
+
+  const collectionPrefix = '#points=';
+  const shareAll = document.getElementById('share-all');
+  const copyFeedback = document.getElementById('copy-feedback');
+  let copyTimer;
+  shareAll.addEventListener('click', () => {
+    const points = readSavedPlaces().map(({ lat, lng, name, time }) =>
+      [lat, lng, name || '', time ?? null]);
+    if (!points.length) return window.alert('Aucun point à partager.');
+    const url = new URL(window.location.pathname, window.location.href);
+    url.hash = collectionPrefix + encodeURIComponent(JSON.stringify(points));
+    shareLink(url, 'Mes points Maplà', () => {
+      clearTimeout(copyTimer);
+      copyFeedback.textContent = 'Lien copié';
+      shareAll.classList.add('is-copied');
+      copyTimer = setTimeout(() => shareAll.classList.remove('is-copied'), 2200);
+    });
+  });
+
+  function importCollection() {
+    const hash = window.location.hash;
+    if (!hash.startsWith(collectionPrefix)) return;
+    const places = readSavedPlaces();
+    let points;
+    try {
+      points = JSON.parse(decodeURIComponent(hash.slice(collectionPrefix.length)));
+      if (!Array.isArray(points) || !points.length) throw new Error();
+      for (const point of points) {
+        if (!Array.isArray(point) || point.length !== 4) throw new Error();
+        const [lat, lng, name, time] = point;
+        if (!Number.isFinite(lat) || Math.abs(lat) > 90 ||
+            !Number.isFinite(lng) || Math.abs(lng) > 180 ||
+            typeof name !== 'string' ||
+            (time !== null && (!Number.isInteger(time) || Math.abs(time) > 8.64e15))) {
+          throw new Error();
+        }
+        mergePlace(places, { lat, lng }, name, time);
+      }
+    } catch {
+      return window.alert('Le lien de partage est invalide ou incomplet.');
+    }
+    try {
+      savePlaces(places);
+    } catch {
+      return window.alert('Impossible d’enregistrer les points sur cet appareil.');
+    }
+    window.history.replaceState({}, '', window.location.pathname);
+    followLocation = false;
+    renderSavedPlaces();
+    map.fitBounds(points.map(([lat, lng]) => [lat, lng]), {
+      paddingTopLeft: [40, 80], paddingBottomRight: [40, 230], maxZoom: 16
+    });
+  }
+
   renderSavedPlaces();
+  window.addEventListener('hashchange', importCollection);
   const searchParams = new URLSearchParams(window.location.search);
   const sharedWhere = searchParams.get('where');
-  if (sharedWhere) {
+  if (window.location.hash.startsWith(collectionPrefix)) {
+    importCollection();
+  } else if (sharedWhere) {
     const match = sharedWhere.trim().match(
       /^\s*(-?\d+(?:\.\d+)?)\s*[,;]\s*(-?\d+(?:\.\d+)?)\s*$/
     );
@@ -360,7 +435,8 @@
         const place = { ...savedPlace, name: searchParams.get('name') || savedPlace.name || '', time: timestamp };
         savePlaces(readSavedPlaces().map((item) => item.id === savedPlace.id ? place : item));
         renderSavedPlaces();
-        map.setView([lat, lng], 16);
+        followLocation = false;
+        map.setView([lat, lng], 16, { animate: false });
         showPlaceDialog(place);
         window.history.replaceState({}, '', window.location.pathname);
       } else showError('Le lien reçu contient des coordonnées invalides.');
@@ -370,27 +446,25 @@
   map.on('locationfound', ({ latlng }) => {
     const previousPosition = currentPosition;
     currentPosition = latlng;
-    if (!hasInitialLocation) {
-      hasInitialLocation = true;
-    }
-    if (!hasCenteredOnInitialLocation && !sharedWhere) {
-      hasCenteredOnInitialLocation = true;
-      followLocation = true;
-    }
+    if (gpsMessage && status.textContent === gpsMessage) status.hidden = true;
+    gpsMessage = '';
     if (positionMarker) positionMarker.setLatLng(latlng);
     else positionMarker = L.marker(latlng, { icon: positionIcon, alt: 'Ma position' }).addTo(map);
-    if (followLocation && (!sharedWhere || hasCenteredOnInitialLocation)) centerOnLocation();
+    if (followLocation) centerOnLocation();
     if (previousPosition && map.distance(previousPosition, latlng) >= 5) applyHeading(bearingBetween(previousPosition, latlng));
     updateRoute();
     hideSplash();
   });
+  let gpsMessage = '';
+  function showGPSMessage(message) {
+    gpsMessage = message;
+    status.textContent = message;
+    status.hidden = false;
+  }
   map.on('locationerror', () => {
     hideSplash();
     if (!status.hidden && !cartoApiKey) return;
-    status.textContent = sharedWhere
-      ? 'Position GPS indisponible. La carte reste centrée sur la position partagée.'
-      : 'Position indisponible. Autorise la géolocalisation puis recharge la page.';
-    status.hidden = false;
+    showGPSMessage('Position GPS indisponible. Vérifie que la géolocalisation est autorisée.');
   });
   map.locate({ setView: false, maxZoom: 16, watch: true, enableHighAccuracy: true });
 
@@ -398,8 +472,8 @@
     followLocation = true;
     if (currentPosition) centerOnLocation();
     else {
-      status.textContent = 'En attente de la position GPS.';
-      status.hidden = false;
+      showGPSMessage('En attente de la position GPS.');
+      map.stopLocate();
       map.locate({ setView: false, maxZoom: 16, watch: true, enableHighAccuracy: true });
     }
   });
