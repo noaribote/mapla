@@ -25,11 +25,11 @@ body {
 .leaflet-tile-pane { filter: var(--map-filter); }
 
 .toolbar {
-    background: linear-gradient(to top, #1f1f1f, transparent 60%);
+    background: linear-gradient(to top, #050505, transparent 80%);
     position: absolute;
     z-index: 1000;
-    bottom: 70px;
-    right: 0;
+    padding-bottom: 70px;
+    right: 0; bottom: 0;
     display: flex;
     justify-content: center;
     flex-direction: column;
