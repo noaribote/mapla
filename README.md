@@ -19,6 +19,7 @@
 - [Stack technique](#stack-technique)
 - [Démarrage rapide](#démarrage-rapide)
 - [Utilisation](#utilisation)
+- [Limites techniques](#limites-techniques)
 - [Configuration](#configuration)
 - [Structure du projet](#structure-du-projet)
 - [Publication](#publication)
@@ -78,6 +79,39 @@ Autorisez l’accès à la position pour afficher votre position sur la carte. D
 Le bouton **Marquer ma position** enregistre votre position actuelle. Cliquez sur un marqueur pour ouvrir ses informations : vous pouvez le nommer, le partager, le supprimer ou choisir **Y aller** pour afficher un itinéraire routier. Le bouton **Masquer les noms** permet de retirer les libellés de la carte.
 
 Les lieux sont stockés dans le navigateur courant. Ils ne sont pas synchronisés entre appareils ou navigateurs. Un lien partagé transmet la position et, si elle existe, son nom et son heure d’enregistrement.
+
+## Limites techniques
+
+### Capacité du stockage local
+
+Maplà peut théoriquement conserver **environ 20 000 points** dans un même navigateur avec les hypothèses ci-dessous. À raison de 5 nouveaux points par jour, cela représente près de 11 ans d’enregistrements, à condition de conserver les données du site.
+
+Maplà enregistre tous les points dans un tableau JSON sous la clé `mapla.saved-places`. Le calcul suppose que les [5 Mio de quota habituel du localStorage par origine](https://developer.mozilla.org/fr/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria) sont disponibles pour les points.
+
+Chaque point contient un identifiant UUID de 36 caractères, deux coordonnées GPS, un nom et un horodatage en millisecondes. Avec des coordonnées comme `38.85661312345678` et `2.352221912345678`, le format JSON compact occupe environ 125 caractères par point sans nom, séparateur compris.
+
+Si **70 % des points ont un nom de 10 caractères** et les 30 % restants un nom vide, la moyenne atteint 132 caractères par point. En comptant 2 octets par caractère, on obtient **264 octets par point**. Le calcul donne donc 5 242 880 ÷ 264 ≈ 19 860 points.
+
+| Points enregistrés | Espace estimé | Part du quota |
+| ---: | ---: | ---: |
+| 100 | 25,8 Kio | 0,5 % |
+| 1 000 | 258 Kio | 5 % |
+| 5 000 | 1,26 Mio | 25,2 % |
+| 10 000 | 2,52 Mio | 50,4 % |
+| 15 000 | 3,78 Mio | 75,5 % |
+| 19 850 | 5,00 Mio | ≈ 100 % |
+
+La capacité réelle dépend du navigateur, de la précision des coordonnées, de la longueur des noms et des autres données stockées par la même origine. Une fois le quota atteint, le navigateur peut refuser l’enregistrement de nouveaux points. Effacer les données du site supprime les points enregistrés.
+
+### Partage par lien
+
+Le bouton **Partager tous les points** génère un lien `#points=…` contenant les coordonnées, le nom et la date de chaque point. À l’ouverture, Maplà ajoute les points reçus au stockage local et conserve les informations locales en cas de doublon.
+
+La longueur du lien augmente avec le nombre de points. Une messagerie peut tronquer ou refuser le lien bien avant que le stockage local soit plein. Le nombre de points transférables en une fois dépend donc aussi de l’application utilisée pour envoyer le lien.
+
+### Performances de la carte
+
+Leaflet affiche un marqueur HTML par point. À chaque ajout ou suppression, Maplà réécrit le tableau complet et recrée tous les marqueurs. Ces opérations peuvent ralentir la carte, surtout sur mobile. Le seuil de fluidité reste à mesurer sur différents appareils.
 
 ## Configuration
 
