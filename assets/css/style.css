@@ -190,6 +190,11 @@ button:hover, .leaflet-container .leaflet-bar a:hover { background: #303030; }
 .icone-position i {
     transform: rotate(var(--heading, -45deg));
     transform-origin: center;
+    transition: transform 450ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .icone-position i { transition: none; }
 }
 
 .icone-sauvegardee {

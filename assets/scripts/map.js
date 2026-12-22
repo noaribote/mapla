@@ -148,6 +148,9 @@
     };
     updateRouteButton();
     goButton.addEventListener('click', () => {
+      // Leaflet peut déplacer la carte quand le marqueur récupère le focus.
+      dialog.close();
+      dialog.remove();
       if (isRouteTarget()) {
         routeTarget = null;
         routeRequestId++;
@@ -161,13 +164,9 @@
         }
       } else {
         routeTarget = L.latLng(place.lat, place.lng);
-        followLocation = true;
-        centerOnLocation();
+        resumeTracking();
         updateRoute();
       }
-      updateRouteButton();
-      dialog.close();
-      dialog.remove();
     });
     const actions = document.createElement('div');
     actions.className = 'dialog-actions';
@@ -245,12 +244,19 @@
     distanceDisplay.textContent = formatDistance(meters);
   }
 
-  async function updateRoute() {
+  let lastRouteStart;
+  let lastRouteTime = 0;
+  async function updateRoute(force = true) {
     if (!routeTarget || !currentPosition) return;
+    const now = performance.now();
+    if (!force && lastRouteStart && (now - lastRouteTime < 5000 ||
+        (routeLine && map.distance(lastRouteStart, currentPosition) < 10))) return;
+    lastRouteStart = currentPosition;
+    lastRouteTime = now;
 
     const requestId = ++routeRequestId;
     const straightDistance = map.distance(currentPosition, routeTarget);
-    showDistance(straightDistance);
+    if (!routeLine) showDistance(straightDistance);
 
     const shortestLongitudeOffset = ((routeTarget.lng - currentPosition.lng + 540) % 360) - 180;
     const routeTargetLongitude = currentPosition.lng + shortestLongitudeOffset;
@@ -443,44 +449,142 @@
     } else showError('Le lien reçu contient des coordonnées invalides.');
   }
 
-  map.on('locationfound', ({ latlng }) => {
-    const previousPosition = currentPosition;
-    currentPosition = latlng;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let movementFrame;
+  let lastMovement;
+  let courseOrigin;
+  let lastTimestamp = -Infinity;
+
+  function moveToFix(target) {
+    const now = performance.now();
+    const interval = now - lastMovement;
+    lastMovement = now;
+    cancelAnimationFrame(movementFrame);
+    if (!positionMarker) {
+      positionMarker = L.marker(target, { icon: positionIcon, alt: 'Ma position' }).addTo(map);
+    }
+    const start = positionMarker.getLatLng();
+    if (!interval || interval > 10000 || document.hidden || reducedMotion.matches ||
+        (followLocation && map.getZoom() !== Math.min(LOCATION_ZOOM, map.getMaxZoom())) ||
+        Math.abs(target.lng - start.lng) > 180 || map.distance(start, target) > 250) {
+      positionMarker.setLatLng(target);
+      if (followLocation) centerOnLocation();
+      return;
+    }
+
+    // Même courbe de décélération que le panoramique Leaflet.
+    const duration = Math.max(200, Math.min(interval, 1200));
+    if (followLocation) {
+      map.panTo(target, { animate: true, duration: duration / 1000, easeLinearity: 0.8 });
+    }
+    function draw(time) {
+      const progress = Math.max(0, Math.min(1, (time - now) / duration));
+      const fraction = 1 - (1 - progress) ** 1.25;
+      positionMarker.setLatLng([
+        start.lat + (target.lat - start.lat) * fraction,
+        start.lng + (target.lng - start.lng) * fraction
+      ]);
+      if (progress < 1) movementFrame = requestAnimationFrame(draw);
+    }
+    movementFrame = requestAnimationFrame(draw);
+  }
+
+  function receiveFix({ latlng, heading: course, speed, accuracy, timestamp }) {
+    if (timestamp <= lastTimestamp) return;
+    lastTimestamp = timestamp;
+    scheduleRefresh();
     if (gpsMessage && status.textContent === gpsMessage) status.hidden = true;
     gpsMessage = '';
-    if (positionMarker) positionMarker.setLatLng(latlng);
-    else positionMarker = L.marker(latlng, { icon: positionIcon, alt: 'Ma position' }).addTo(map);
-    if (followLocation) centerOnLocation();
-    if (previousPosition && map.distance(previousPosition, latlng) >= 5) applyHeading(bearingBetween(previousPosition, latlng));
-    updateRoute();
+    const moving = speed >= 0.5;
+    const threshold = moving ? 0.5 : Math.max(1.5, Math.min(accuracy * 0.3, 10));
+    const changed = !currentPosition || map.distance(currentPosition, latlng) >= threshold;
+    if (changed) {
+      currentPosition = latlng;
+      moveToFix(latlng);
+    }
+    if (Number.isFinite(course) && (moving || speed == null)) {
+      applyHeading(course);
+      courseOrigin = latlng;
+    } else if (!courseOrigin) {
+      courseOrigin = latlng;
+    } else if (changed && map.distance(courseOrigin, latlng) >= Math.max(5, threshold)) {
+      applyHeading(bearingBetween(courseOrigin, latlng));
+      courseOrigin = latlng;
+    }
+    updateRoute(false);
     hideSplash();
-  });
+  }
+  map.on('locationfound', receiveFix);
   let gpsMessage = '';
   function showGPSMessage(message) {
     gpsMessage = message;
     status.textContent = message;
     status.hidden = false;
   }
-  map.on('locationerror', () => {
+  map.on('locationerror', ({ code }) => {
+    if (code === 1) {
+      denied = true;
+      clearTimeout(refreshTimer);
+    }
     hideSplash();
     if (!status.hidden && !cartoApiKey) return;
     showGPSMessage('Position GPS indisponible. Vérifie que la géolocalisation est autorisée.');
   });
-  map.locate({ setView: false, maxZoom: 16, watch: true, enableHighAccuracy: true });
+  const GPS_REFRESH_MS = 5000;
+  const gpsOptions = { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 };
+  let refreshTimer;
+  let refreshing = false;
+  let denied = false;
+  function scheduleRefresh() {
+    clearTimeout(refreshTimer);
+    if (!document.hidden && !denied && navigator.geolocation) {
+      refreshTimer = setTimeout(refreshPosition, GPS_REFRESH_MS);
+    }
+  }
+  function refreshPosition() {
+    if (refreshing || document.hidden || denied || !navigator.geolocation) return;
+    refreshing = true;
+    navigator.geolocation.getCurrentPosition(({ coords, timestamp }) => {
+      refreshing = false;
+      if (timestamp <= lastTimestamp) scheduleRefresh();
+      receiveFix({
+        latlng: L.latLng(coords.latitude, coords.longitude), timestamp,
+        heading: coords.heading, speed: coords.speed, accuracy: coords.accuracy
+      });
+    }, ({ code }) => {
+      refreshing = false;
+      if (code === 1) denied = true;
+      scheduleRefresh();
+    }, gpsOptions);
+  }
+  function startTracking() {
+    denied = false;
+    map.locate({ ...gpsOptions, watch: true, setView: false });
+    scheduleRefresh();
+  }
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(refreshTimer);
+    if (!document.hidden) refreshPosition();
+  });
+  startTracking();
 
-  document.getElementById('reset').addEventListener('click', () => {
+  function resumeTracking() {
     followLocation = true;
-    if (currentPosition) centerOnLocation();
-    else {
+    if (currentPosition && !denied) {
+      cancelAnimationFrame(movementFrame);
+      positionMarker.setLatLng(currentPosition);
+      centerOnLocation();
+    } else {
       showGPSMessage('En attente de la position GPS.');
       map.stopLocate();
-      map.locate({ setView: false, maxZoom: 16, watch: true, enableHighAccuracy: true });
+      startTracking();
     }
-  });
+  }
+  document.getElementById('reset').addEventListener('click', resumeTracking);
 
-  let heading = 315;
+  let heading = 0;
   function applyHeading(value) {
-    heading = ((value % 360) + 360) % 360;
+    heading += ((value - heading % 360 + 540) % 360) - 180;
     const arrow = positionMarker && positionMarker.getElement();
     if (arrow) arrow.style.setProperty('--heading', `${heading - 45}deg`);
   }
@@ -493,7 +597,4 @@
     const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(deltaLng);
     return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
   }
-  map.on('layeradd', () => {
-    if (positionMarker) applyHeading(heading);
-  });
 })();
