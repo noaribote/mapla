@@ -148,6 +148,9 @@
     };
     updateRouteButton();
     goButton.addEventListener('click', () => {
+      // Leaflet peut déplacer la carte quand le marqueur récupère le focus.
+      dialog.close();
+      dialog.remove();
       if (isRouteTarget()) {
         routeTarget = null;
         routeRequestId++;
@@ -161,13 +164,9 @@
         }
       } else {
         routeTarget = L.latLng(place.lat, place.lng);
-        followLocation = true;
-        centerOnLocation();
+        resumeTracking();
         updateRoute();
       }
-      updateRouteButton();
-      dialog.close();
-      dialog.remove();
     });
     const actions = document.createElement('div');
     actions.className = 'dialog-actions';
@@ -569,15 +568,19 @@
   });
   startTracking();
 
-  document.getElementById('reset').addEventListener('click', () => {
+  function resumeTracking() {
     followLocation = true;
-    if (currentPosition && !denied) centerOnLocation();
-    else {
+    if (currentPosition && !denied) {
+      cancelAnimationFrame(movementFrame);
+      positionMarker.setLatLng(currentPosition);
+      centerOnLocation();
+    } else {
       showGPSMessage('En attente de la position GPS.');
       map.stopLocate();
       startTracking();
     }
-  });
+  }
+  document.getElementById('reset').addEventListener('click', resumeTracking);
 
   let heading = 0;
   function applyHeading(value) {
