@@ -27,13 +27,29 @@
 
   const MAX_MAP_ZOOM = 18;
   const LOCATION_ZOOM = 18;
-  const map = L.map('map', { preferCanvas: true, minZoom: 2, maxZoom: MAX_MAP_ZOOM, maxBoundsViscosity: 1 }).setView([46.6, 2.4], 6);
+  const map = L.map('map', {
+    rotate: true, rotateControl: false, touchRotate: true, shiftKeyRotate: false,
+    preferCanvas: true, minZoom: 2, maxZoom: MAX_MAP_ZOOM, maxBoundsViscosity: 1
+  }).setView([46.6, 2.4], 6);
   const worldBounds = L.latLngBounds([[-85.051129, -180], [85.051129, 180]]);
   map.setMaxBounds(worldBounds);
   let followLocation = true;
   let centeringOnGPS = false;
+  function pauseTracking() {
+    followLocation = false;
+    cancelAnimationFrame(rotationFrame);
+    rotationFrame = null;
+    renderArrow();
+  }
   map.on('zoomstart dragstart', () => {
-    if (currentPosition && !centeringOnGPS) followLocation = false;
+    if (currentPosition && !centeringOnGPS) pauseTracking();
+  });
+  map.getContainer().addEventListener('touchstart', (event) => {
+    // Une rotation pure ne déclenche pas forcément zoomstart.
+    if (event.touches.length === 2) pauseTracking();
+  }, { passive: true, capture: true });
+  map.on('rotate', () => {
+    if (!followLocation) renderArrow();
   });
   let currentPosition = null;
   let positionMarker = null;
@@ -502,12 +518,16 @@
       currentPosition = latlng;
       moveToFix(latlng);
     }
-    if (Number.isFinite(course) && (moving || speed == null)) {
+    const displacement = courseOrigin ? map.distance(courseOrigin, latlng) : 0;
+    const reliableMovement = changed && displacement >= Math.max(5, threshold, accuracy || 0);
+    if (speed != null && !moving) {
+      courseOrigin = latlng;
+    } else if (Number.isFinite(course) && (moving || reliableMovement)) {
       applyHeading(course);
       courseOrigin = latlng;
     } else if (!courseOrigin) {
       courseOrigin = latlng;
-    } else if (changed && map.distance(courseOrigin, latlng) >= Math.max(5, threshold)) {
+    } else if (reliableMovement) {
       applyHeading(bearingBetween(courseOrigin, latlng));
       courseOrigin = latlng;
     }
@@ -574,6 +594,7 @@
       cancelAnimationFrame(movementFrame);
       positionMarker.setLatLng(currentPosition);
       centerOnLocation();
+      alignMap();
     } else {
       showGPSMessage('En attente de la position GPS.');
       map.stopLocate();
@@ -583,10 +604,54 @@
   document.getElementById('reset').addEventListener('click', resumeTracking);
 
   let heading = 0;
+  let rotationFrame = null;
+  let arrowAngle = 0;
+  function shortestTurn(angle) {
+    return ((angle % 360 + 540) % 360) - 180;
+  }
+  function renderArrow() {
+    const arrow = positionMarker?.getElement();
+    if (!arrow) return;
+    const angle = followLocation && map.setBearing ? 0 : heading + (map.getBearing?.() || 0);
+    arrowAngle += shortestTurn(angle - arrowAngle);
+    arrow.style.setProperty('--heading', `${arrowAngle - 45}deg`);
+  }
+  function alignMap() {
+    renderArrow();
+    if (!followLocation || !map.setBearing) return;
+    if (reducedMotion.matches) {
+      cancelAnimationFrame(rotationFrame);
+      rotationFrame = null;
+      map.setBearing(-heading);
+      return;
+    }
+    if (rotationFrame !== null || !shortestTurn(-heading - map.getBearing())) return;
+    let previous = performance.now();
+    let velocity = 0;
+    function rotate(time) {
+      rotationFrame = null;
+      if (!followLocation) return;
+      const bearing = map.getBearing();
+      const delta = shortestTurn(-heading - bearing);
+      if (Math.abs(delta) < 0.05 && Math.abs(velocity) < 0.5) {
+        map.setBearing(-heading);
+        return;
+      }
+      // Amortissement critique : conserver la vitesse si le cap change en cours de virage.
+      const dt = Math.min(0.064, Math.max(0, time - previous) / 1000);
+      previous = time;
+      const rate = 10;
+      const decay = Math.exp(-rate * dt);
+      const change = (velocity - rate * delta) * dt;
+      velocity = (velocity - rate * change) * decay;
+      map.setBearing(bearing + delta + (change - delta) * decay);
+      rotationFrame = requestAnimationFrame(rotate);
+    }
+    rotationFrame = requestAnimationFrame(rotate);
+  }
   function applyHeading(value) {
-    heading += ((value - heading % 360 + 540) % 360) - 180;
-    const arrow = positionMarker && positionMarker.getElement();
-    if (arrow) arrow.style.setProperty('--heading', `${heading - 45}deg`);
+    heading = value;
+    alignMap();
   }
   function bearingBetween(from, to) {
     const radians = (degrees) => degrees * Math.PI / 180;
